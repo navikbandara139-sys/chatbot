@@ -1,0 +1,593 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SHEN Chatbot</title>
+
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/dompurify/dist/purify.min.js"></script>
+
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: Arial, sans-serif;
+            margin: 0;
+            background: #f4f4f4;
+            color: #222;
+        }
+
+        #app {
+            display: flex;
+            height: 100vh;
+        }
+
+        #sidebar {
+            width: 260px;
+            flex-shrink: 0;
+            padding: 20px;
+            background: #202123;
+            color: white;
+            overflow-y: auto;
+        }
+
+        #sidebar h2 {
+            font-size: 20px;
+            margin-top: 0;
+        }
+
+        #new-chat-button {
+            width: 100%;
+            padding: 12px;
+            margin-bottom: 20px;
+            background: transparent;
+            border: 1px solid #777;
+            border-radius: 6px;
+            color: white;
+            cursor: pointer;
+        }
+
+        #new-chat-button:hover {
+            background: #343541;
+        }
+
+
+
+        .conversation-item {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            padding: 4px 6px;
+            margin-bottom: 4px;
+            border-radius: 8px;
+            background: transparent;
+            transition: background-color 0.15s ease;
+        }
+
+        .conversation-item:hover {
+            background-color: #343541;
+        }
+
+        .conversation-item.active {
+            background-color: #343541;
+        }
+
+        .conversation-title {
+            flex: 1;
+            min-width: 0;
+            padding: 9px 8px;
+            border: none;
+            background: transparent;
+            color: #ececf1;
+            font: inherit;
+            text-align: left;
+            cursor: pointer;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .conversation-title:hover {
+            background-color: transparent;
+            color: white;
+        }
+
+        .delete-conversation {
+            flex-shrink: 0;
+            width: 30px;
+            height: 30px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 0;
+            border: none;
+            background: transparent;
+            color: #666;
+            font-size: 22px;
+            line-height: 1;
+            cursor: pointer;
+        }
+
+        .delete-conversation:hover {
+            background-color: transparent;
+            color: #b42318;
+        }
+
+        .delete-conversation:focus-visible,
+        .conversation-title:focus-visible {
+            outline: 2px solid #666;
+            outline-offset: 1px;
+        }
+
+
+        #main {
+            display: flex;
+            flex: 1;
+            min-width: 0;
+            flex-direction: column;
+            padding: 24px;
+        }
+
+        #chat-title {
+            margin: 0 0 20px;
+            text-align: center;
+            font-size: 22px;
+        }
+
+        #chat {
+            flex: 1;
+            min-height: 0;
+            overflow-y: auto;
+            background: white;
+            border: 1px solid #ddd;
+            border-radius: 8px;
+            padding: 20px;
+            margin-bottom: 20px;
+        }
+
+        .user {
+            color: #175cd3;
+            margin-bottom: 16px;
+            overflow-wrap: anywhere;
+            white-space: pre-wrap;
+        }
+
+        .assistant {
+            color: #222;
+            margin-bottom: 24px;
+            line-height: 1.6;
+            overflow-wrap: anywhere;
+        }
+
+        .assistant h1,
+        .assistant h2,
+        .assistant h3 {
+            margin-top: 18px;
+            margin-bottom: 8px;
+        }
+
+        .assistant pre {
+            background: #1e1e1e;
+            color: #f1f1f1;
+            padding: 14px;
+            border-radius: 8px;
+            overflow-x: auto;
+        }
+
+        .assistant code {
+            font-family: Consolas, monospace;
+        }
+
+        .assistant :not(pre) > code {
+            background: #eee;
+            padding: 2px 5px;
+            border-radius: 4px;
+        }
+
+        .assistant blockquote {
+            border-left: 3px solid #aaa;
+            padding-left: 12px;
+            color: #555;
+        }
+
+        #chat-form {
+            display: flex;
+            gap: 10px;
+        }
+
+        #message-input {
+            flex: 1;
+            min-width: 0;
+            padding: 12px;
+            font-size: 16px;
+        }
+
+        #chat-form button {
+            padding: 12px 20px;
+            cursor: pointer;
+        }
+
+        #status {
+            min-height: 20px;
+            margin: 0 0 8px;
+            color: #666;
+            font-size: 13px;
+        }
+
+        @media (max-width: 650px) {
+            #sidebar {
+                width: 150px;
+                padding: 10px;
+            }
+
+            #main {
+                padding: 12px;
+            }
+
+            #chat-form {
+                flex-wrap: wrap;
+            }
+
+            #message-input {
+                flex-basis: 100%;
+            }
+        }
+    </style>
+</head>
+
+<body>
+    <div id="app">
+        <aside id="sidebar">
+            <h2>SHEN Chatbot</h2>
+            <button id="new-chat-button" type="button">+ New Chat</button>
+            <div id="conversation-list"></div>
+        </aside>
+
+        <main id="main">
+            <h1 id="chat-title">New chat</h1>
+            <div id="chat" aria-live="polite"></div>
+            <p id="status" role="status"></p>
+
+            <form id="chat-form">
+                <input
+                    id="message-input"
+                    type="text"
+                    placeholder="Ask me something..."
+                    autocomplete="off"
+                    required
+                >
+                <button id="send-button" type="submit">Send</button>
+            </form>
+        </main>
+    </div>
+
+    <script>
+        const form = document.getElementById("chat-form");
+        const input = document.getElementById("message-input");
+        const chat = document.getElementById("chat");
+        const sendButton = document.getElementById("send-button");
+        const newChatButton = document.getElementById("new-chat-button");
+        const conversationList = document.getElementById("conversation-list");
+        const chatTitle = document.getElementById("chat-title");
+        const statusElement = document.getElementById("status");
+
+        let currentConversationId = null;
+        let conversation = [];
+        let isSending = false;
+
+        async function apiRequest(url, options = {}) {
+            const response = await fetch(url, options);
+
+            if (!response.ok) {
+                let detail = `HTTP ${response.status}`;
+                try {
+                    const body = await response.json();
+                    if (body.detail) {
+                        detail = body.detail;
+                    }
+                } catch (_) {
+                    // Keep the HTTP status as the error message.
+                }
+                throw new Error(detail);
+            }
+
+            return response;
+        }
+
+
+        async function loadConversations() {
+            const response = await apiRequest("/conversations");
+            const conversations = await response.json();
+
+            conversationList.replaceChildren();
+
+            for (const item of conversations) {
+                const element = document.createElement("div");
+                element.className = "conversation-item";
+
+                if (item.id === currentConversationId) {
+                    element.classList.add("active");
+                }
+
+                // Button to open the conversation.
+                const titleButton = document.createElement("button");
+                titleButton.className = "conversation-title";
+                titleButton.textContent = item.title || "New chat";
+
+                titleButton.addEventListener("click", async () => {
+                    try {
+                        await selectConversation(item.id, item.title);
+                    } catch (error) {
+                        setStatus(`Could not open conversation: ${error.message}`);
+                    }
+                });
+
+                // Button to delete the conversation.
+                const deleteButton = document.createElement("button");
+                deleteButton.className = "delete-conversation";
+                deleteButton.textContent = "×";
+                deleteButton.title = "Delete conversation";
+                deleteButton.setAttribute("aria-label", "Delete conversation");
+
+                deleteButton.addEventListener("click", async (event) => {
+                    event.stopPropagation();
+
+                    const confirmed = confirm(
+                        `Delete "${item.title || "New chat"}" and all its messages?`
+                    );
+
+                    if (!confirmed) {
+                        return;
+                    }
+
+                    try {
+                        const deleteResponse = await apiRequest(
+                            `/conversations/${encodeURIComponent(item.id)}`,
+                            { method: "DELETE" }
+                        );
+
+                        // If we deleted the conversation currently open,
+                        // clear the chat and reset the selected ID.
+                        if (item.id === currentConversationId) {
+                            currentConversationId = null;
+                            chat.replaceChildren();
+                            chatTitle.textContent = "New chat";
+                        }
+
+                        await loadConversations();
+                        setStatus("Conversation deleted.");
+                    } catch (error) {
+                        setStatus(`Could not delete conversation: ${error.message}`);
+                    }
+                });
+
+                element.appendChild(titleButton);
+                element.appendChild(deleteButton);
+                conversationList.appendChild(element);
+            }
+        }
+
+        async function selectConversation(id, title) {
+            if (isSending) {
+                setStatus("Please wait for the current message to finish.");
+                return;
+            }
+
+            const response = await apiRequest(
+                `/conversations/${encodeURIComponent(id)}/messages`
+            );
+            const messages = await response.json();
+
+            currentConversationId = id;
+            conversation = messages.map(message => ({
+                role: message.role,
+                content: message.content
+            }));
+
+            chatTitle.textContent = title || "New chat";
+            chat.replaceChildren();
+
+            for (const message of conversation) {
+                displayMessage(message);
+            }
+
+            await loadConversations();
+            setStatus("");
+        }
+
+        function displayMessage(message) {
+            const element = document.createElement("div");
+
+            if (message.role === "user") {
+                element.className = "user";
+                element.textContent = "You: " + message.content;
+            } else {
+                element.className = "assistant";
+                element.innerHTML =
+                    "<strong>Llama:</strong>" +
+                    DOMPurify.sanitize(marked.parse(message.content));
+            }
+
+            chat.appendChild(element);
+            chat.scrollTop = chat.scrollHeight;
+
+            return element;
+        }
+
+        async function createConversation() {
+            if (isSending) {
+                setStatus("Please wait for the current message to finish.");
+                return;
+            }
+
+            const response = await apiRequest("/conversations", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json"
+                },
+                body: JSON.stringify({ title: "New chat" })
+            });
+
+            const newConversation = await response.json();
+            await selectConversation(newConversation.id, newConversation.title);
+        }
+
+        function setStatus(message) {
+            statusElement.textContent = message;
+        }
+
+        newChatButton.addEventListener("click", async () => {
+            try {
+                await createConversation();
+            } catch (error) {
+                setStatus(`Could not create conversation: ${error.message}`);
+            }
+        });
+
+
+
+        form.addEventListener("submit", async (event) => {
+            event.preventDefault();
+
+            const content = input.value.trim();
+
+            if (!content || !currentConversationId) {
+                return;
+            }
+
+            input.value = "";
+            input.disabled = true;
+            sendButton.disabled = true;
+            statusElement.textContent = "Llama is thinking...";
+
+            // Display the user's message immediately.
+            displayMessage({
+                role: "user",
+                content: content,
+            });
+
+            // Create one empty assistant message to update as chunks arrive.
+            const assistantElement = displayMessage({
+                role: "assistant",
+                content: "",
+            });
+
+            let assistantContent = "";
+
+            try {
+                const response = await fetch("/chat", {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                    },
+                    body: JSON.stringify({
+                        conversation_id: currentConversationId,
+                        content: content,
+                    }),
+                });
+
+                if (!response.ok) {
+                    let errorMessage = "Failed to get a response from Llama.";
+
+                    try {
+                        const error = await response.json();
+                        errorMessage = error.detail || errorMessage;
+                    } catch (_) {
+                        // Keep the default error message.
+                    }
+
+                    throw new Error(errorMessage);
+                }
+
+                if (!response.body) {
+                    throw new Error("The browser did not receive a response stream.");
+                }
+
+                const reader = response.body.getReader();
+                const decoder = new TextDecoder();
+                const streamStart = performance.now();
+
+
+                while (true) {
+                    const { value, done } = await reader.read();
+                    if (done) break;
+
+                    const chunk = decoder.decode(value, { stream: true });
+                    assistantContent += chunk;
+
+                    assistantElement.innerHTML =
+                        "<strong>Llama:</strong>" +
+                        DOMPurify.sanitize(marked.parse(assistantContent));
+                    chat.scrollTop = chat.scrollHeight;
+
+                    // Give the browser an opportunity to render the update.
+                    await new Promise(resolve => requestAnimationFrame(resolve));
+                }
+
+                // Flush any remaining characters from the decoder.
+                assistantContent += decoder.decode();
+                
+
+                console.log("Final assistant content:", JSON.stringify(assistantContent));
+                console.log("Assistant element HTML:", assistantElement.innerHTML);
+                console.log("Assistant element connected:", assistantElement.isConnected);
+                console.log("Assistant element dimensions:", assistantElement.getBoundingClientRect());
+                console.log("Assistant computed style:", {
+                    display: getComputedStyle(assistantElement).display,
+                    visibility: getComputedStyle(assistantElement).visibility,
+                    color: getComputedStyle(assistantElement).color,
+                    height: getComputedStyle(assistantElement).height,
+                    text: assistantElement.innerText
+                });
+
+                assistantElement.innerHTML =
+                    "<strong>Llama:</strong>" +
+                    DOMPurify.sanitize(marked.parse(assistantContent));
+
+                await loadConversations();
+
+                statusElement.textContent = "Response saved.";
+            } catch (error) {
+                console.error("Chat request failed:", error);
+
+                if (assistantContent) {
+                    assistantElement.innerHTML =
+                        "<strong>Llama:</strong>" +
+                        DOMPurify.sanitize(marked.parse(assistantContent));
+                } else {
+                    assistantElement.innerHTML =
+                        "<strong>Error:</strong> " +
+                        DOMPurify.sanitize(error.message || "Something went wrong.");
+                }
+
+                statusElement.textContent =
+                    error.message || "Something went wrong.";
+            } finally {
+                input.disabled = false;
+                sendButton.disabled = false;
+                input.focus();
+            }
+        });
+
+        async function initialiseChat() {
+            try {
+                await loadConversations();
+
+                if (conversationList.children.length > 0) {
+                    const firstConversation = conversationList.firstElementChild;
+                    firstConversation.click();
+                } else {
+                    setStatus("Click + New Chat to start a conversation.");
+                }
+            } catch (error) {
+                setStatus(`Could not initialise chatbot: ${error.message}`);
+            }
+        }
+
+        initialiseChat();
+    </script>
+</body>
+</html>
