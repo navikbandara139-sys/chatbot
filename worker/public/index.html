@@ -578,8 +578,8 @@
 
                 if (conversationList.children.length > 0) {
                     const firstConversation = conversationList.firstElementChild;
-                    firstConversation.click();
-                } else {
+                    firstConversation.querySelector(".conversation-title").click();
+                } else { 
                     setStatus("Click + New Chat to start a conversation.");
                 }
             } catch (error) {

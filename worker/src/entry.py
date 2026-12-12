@@ -28,8 +28,15 @@ class UpdateConversationTitle(BaseModel):
 def get_db(request: Request):
     return request.app.state.db
 
+def bridge_url(request: Request, path:str) -> str:
+    env = request.scope["env"]
+    return env.BRIDGE_URL.rstrip("/") + path
 
-@app.get("/")
+def bridge_headers(request: Request) -> dict:
+    env = request.scope["env"]
+    return {"X-Bridge-Secret": env.BRIDGE_SECRET}
+
+@app.get("/health")
 async def root():
     return {"message": "Chatbot API is running"}
 
@@ -45,11 +52,12 @@ async def db_check(request: Request):
     return {"database": "connected"}
 
 @app.get("/bridge-check")
-async def bridge_check():
+async def bridge_check(request: Request):
     try:
         async with httpx.AsyncClient(timeout=5) as client:
             response= await client.get(
-                "http://127.0.0.1:8000/"
+                bridge_url(request, "/"),
+                headers=bridge_headers(request)
             )
         return {
             "bridge_status" : response.status_code,
@@ -230,7 +238,8 @@ async def chat(data: ChatRequest, request: Request):
         try:
             async with httpx.AsyncClient(timeout=35.0) as title_client:
                 title_response = await title_client.post(
-                    "http://127.0.0.1:8000/generate-title",
+                    bridge_url(request, "/generate-title"),
+                    headers=bridge_headers(request),
                     json={"message": data.content},
                 )
 
@@ -258,7 +267,8 @@ async def chat(data: ChatRequest, request: Request):
     try:
         bridge_request = client.build_request(
             "POST",
-            "http://127.0.0.1:8000/chat",
+            bridge_url(request, "/chat"),
+            headers=bridge_headers(request),
             json={"messages": messages},
         )
 

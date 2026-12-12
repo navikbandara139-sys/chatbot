@@ -21,6 +21,9 @@
 			"remote": true
 		}
 	],
+	"vars": {
+		"BRIDGE_URL": "https://solving-flickr-cooling-proof.trycloudflare.com"
+	},
 	"assets": {
 		"directory": "./public/",
 		"binding": "ASSETS",
