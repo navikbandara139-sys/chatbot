@@ -69,6 +69,21 @@ async def bridge_check(request: Request):
             detail= f"Could not reach local Llama bridge: {error}",
         )
 
+@app.get("/ai-check")
+async def ai_check(request: Request):
+    env = request.scope["env"]
+
+    result = await env.AI.run(
+        env.AI_MODEL,
+        {
+            "messages":[
+                {"role": "user", "content": "Say hello in five words."},
+            ],
+            "max_tokens": 50,
+        },
+    )
+    return {"type": str(type(result)), "result": str(result)}
+
 @app.post("/conversations")
 async def create_conversation(
     data: CreateConversation,
