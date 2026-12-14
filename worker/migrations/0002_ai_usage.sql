@@ -1,0 +1,5 @@
+CREATE TABLE ai_usage (
+    day TEXT PRIMARY KEY,
+    neurons REAL NOT NULL DEFAULT 0,
+    requests INTEGER NOT NULL DEFAULT 0
+);

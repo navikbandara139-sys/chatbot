@@ -26,7 +26,8 @@
 		"binding": "AI"
 	},
 	"vars": {
-		"AI_MODEL": "@cf/ibm-granite/granite-4.0-h-micro"
+		"AI_MODEL": "@cf/ibm-granite/granite-4.0-h-micro",
+		"AI_DAILY_NEURON_LIMIT" : "8000"
 	},
 	
 	"assets": {

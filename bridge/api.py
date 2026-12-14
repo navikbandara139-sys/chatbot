@@ -8,7 +8,7 @@ import secrets
 from fastapi import Depends, Header, HTTPException
 
 from ollama_client import stream_llama
-from prompts import SYSTEM_PROMPT
+
 
 app = FastAPI()
 
@@ -29,7 +29,7 @@ def home():
     return FileResponse(BASE_DIR / "static" / "index.html")
 
 class ChatMessage(BaseModel):
-    role: Literal["user", "assistant"]
+    role: Literal["system", "user", "assistant"]
     content: str
 
 
@@ -57,13 +57,11 @@ async def generate_title_endpoint(request: TitleRequest):
 @app.post("/chat", dependencies=[Depends(require_secret)])
 def chat(request: ChatRequest):
     messages = [
-        {"role": "system", "content": SYSTEM_PROMPT},
-    ]
-
-    messages.extend(
         message.model_dump()
         for message in request.messages
-    )
+    ]
+
+
 
     return StreamingResponse(
         stream_llama(messages),

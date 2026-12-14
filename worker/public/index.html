@@ -384,7 +384,8 @@
             currentConversationId = id;
             conversation = messages.map(message => ({
                 role: message.role,
-                content: message.content
+                content: message.content,
+                source: message.source
             }));
 
             chatTitle.textContent = title || "New chat";
@@ -398,6 +399,13 @@
             setStatus("");
         }
 
+
+        function assistantLabel(source) {
+            if (source == "local") return "<strong> Tutor (local): </strong>";
+            if (source == "cloud") return "<strong> Tutor (cloud): </strong>";
+            return "<strong> Tutor: </strong>";
+        }
+
         function displayMessage(message) {
             const element = document.createElement("div");
 
@@ -407,7 +415,7 @@
             } else {
                 element.className = "assistant";
                 element.innerHTML =
-                    "<strong>Llama:</strong>" +
+                    assistantLabel(message.source) +
                     DOMPurify.sanitize(marked.parse(message.content));
             }
 
@@ -461,7 +469,7 @@
             input.value = "";
             input.disabled = true;
             sendButton.disabled = true;
-            statusElement.textContent = "Llama is thinking...";
+            statusElement.textContent = "Tutor is thinking...";
 
             // Display the user's message immediately.
             displayMessage({
@@ -476,6 +484,7 @@
             });
 
             let assistantContent = "";
+            let source = null;
 
             try {
                 const response = await fetch("/chat", {
@@ -490,7 +499,7 @@
                 });
 
                 if (!response.ok) {
-                    let errorMessage = "Failed to get a response from Llama.";
+                    let errorMessage = "Failed to get a response from Tutor.";
 
                     try {
                         const error = await response.json();
@@ -506,6 +515,8 @@
                     throw new Error("The browser did not receive a response stream.");
                 }
 
+                source = response.headers.get("X-Model-Source");
+
                 const reader = response.body.getReader();
                 const decoder = new TextDecoder();
                 const streamStart = performance.now();
@@ -519,16 +530,17 @@
                     assistantContent += chunk;
 
                     assistantElement.innerHTML =
-                        "<strong>Llama:</strong>" +
+                        assistantLabel(source) +
                         DOMPurify.sanitize(marked.parse(assistantContent));
                     chat.scrollTop = chat.scrollHeight;
 
                     // Give the browser an opportunity to render the update.
                     await new Promise(resolve => requestAnimationFrame(resolve));
-                }
+                } 
 
                 // Flush any remaining characters from the decoder.
                 assistantContent += decoder.decode();
+                ass
                 
 
                 console.log("Final assistant content:", JSON.stringify(assistantContent));
@@ -544,7 +556,7 @@
                 });
 
                 assistantElement.innerHTML =
-                    "<strong>Llama:</strong>" +
+                    assistantLabel(source) +
                     DOMPurify.sanitize(marked.parse(assistantContent));
 
                 await loadConversations();
@@ -555,7 +567,7 @@
 
                 if (assistantContent) {
                     assistantElement.innerHTML =
-                        "<strong>Llama:</strong>" +
+                        assistantLabel(source) +
                         DOMPurify.sanitize(marked.parse(assistantContent));
                 } else {
                     assistantElement.innerHTML =

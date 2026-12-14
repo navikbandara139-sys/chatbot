@@ -6,6 +6,7 @@ from pydantic import BaseModel
 from workers import WorkerEntrypoint, asgi
 from fastapi.responses import Response, StreamingResponse   
 from typing import Literal
+from prompts import SYSTEM_PROMPT
 
 logger = logging.getLogger(__name__)
 app = FastAPI()
@@ -35,6 +36,43 @@ def bridge_url(request: Request, path:str) -> str:
 def bridge_headers(request: Request) -> dict:
     env = request.scope["env"]
     return {"X-Bridge-Secret": env.BRIDGE_SECRET}
+
+async def ask_workers_ai(request: Request, messages: list) -> tuple[str, float]:
+    env = request.scope["env"]
+
+    result = await env.AI.run(
+        env.AI_MODEL,
+        {"messages": messages, "max_tokens": 1024},
+    )
+
+    text = result["choices"][0]["message"]["content"] or ""
+    neurons = result["usage"]["neurons"]
+
+    return text, neurons
+
+
+async def neurons_used_today(db) -> float:
+    result = await db.prepare(
+        "SELECT neurons FROM ai_usage WHERE day = date('now')"
+    ).run()
+
+    if not result.results:
+        return 0.0
+
+    return float(result.results[0]["neurons"])
+
+async def record_neurons(db, neurons:float):
+    await db.prepare(
+        """
+        INSERT INTO ai_usage (day, neurons, requests)
+        VALUES (date('now'), ?, 1)
+        ON CONFLICT(day) DO UPDATE SET
+            neurons = neurons + excluded.neurons,
+            requests = requests + 1
+        """
+    ).bind(neurons).run()
+
+
 
 @app.get("/health")
 async def root():
@@ -69,20 +107,18 @@ async def bridge_check(request: Request):
             detail= f"Could not reach local Llama bridge: {error}",
         )
 
-@app.get("/ai-check")
-async def ai_check(request: Request):
-    env = request.scope["env"]
+# @app.get("/ai-check") comment out to prevent looping this since its public and waste daily allowance
+# async def ai_check(request: Request):
+#     text, neurons = await ask_workers_ai(
+#         request,
+#         [
+#             {"role": "system", "content": SYSTEM_PROMPT},
+#             {"role": "user", "content": "what is a variable in Python?"},
+#         ],
+#     )
 
-    result = await env.AI.run(
-        env.AI_MODEL,
-        {
-            "messages":[
-                {"role": "user", "content": "Say hello in five words."},
-            ],
-            "max_tokens": 50,
-        },
-    )
-    return {"type": str(type(result)), "result": str(result)}
+#     return {"text": text, "neurons": neurons}
+
 
 @app.post("/conversations")
 async def create_conversation(
@@ -153,7 +189,7 @@ async def get_conversation_messages(
     # 2. Retrieve its messages in chronological order.
     result = await db.prepare(
         """
-        SELECT id, role, content, created_at
+        SELECT id, role, content, created_at, source
         FROM messages
         WHERE conversation_id = ?
         ORDER BY created_at ASC, rowid ASC
@@ -275,16 +311,23 @@ async def chat(data: ChatRequest, request: Request):
     
     
     
+    # the worker owns the system prompt and sends it to which ever model answers
+    model_messages = [
+        {"role": "system", "content": SYSTEM_PROMPT},
+        *messages,
+    ]
     
-    # 4. Open a streaming connection to the FastAPI bridge.
+    # 4. try the local model first through the bridge
     client = httpx.AsyncClient(timeout=120.0)
+    bridge_response = None
+    fallback_text = ""
 
     try:
         bridge_request = client.build_request(
             "POST",
             bridge_url(request, "/chat"),
             headers=bridge_headers(request),
-            json={"messages": messages},
+            json={"messages": model_messages},
         )
 
         bridge_response = await client.send(
@@ -294,34 +337,71 @@ async def chat(data: ChatRequest, request: Request):
 
         bridge_response.raise_for_status()
 
-    except httpx.HTTPError as error:
+    except Exception:
+        logger.exception("Bridge unavailable, falling back to workers AI")
+
+        if bridge_response is not None:
+            await bridge_response.aclose()
+            bridge_response = None
+
         await client.aclose()
 
-        raise HTTPException(
-            status_code=502,
-            detail=f"Could not generate a Llama response: {error}",
-        )
+    #4b If the bridge did not answer, ask workers AI instead
+    if bridge_response is None:
+        env = request.scope["env"]
+        limit = float(env.AI_DAILY_NEURON_LIMIT)
 
+        if await neurons_used_today(db) >= limit:
+            raise HTTPException(
+                status_code=429,
+                detail=(
+                    "The local model is offline and todays free cloud "
+                    "allowance is used up. Try again after midnight UTC"
+                ),
+            )
+        try:
+            fallback_text, fallback_neurons = await ask_workers_ai(
+                request, model_messages
+            )
+        except Exception:
+            logger.exception("Workers AI fallback failed")
+
+            raise HTTPException(
+                status_code=503,
+                detail= "The local model is offline and the cloud model could not answer",
+            )
+
+        await record_neurons(db, fallback_neurons)
+
+    source = "cloud" if bridge_response is None else "local"
     # 5. Forward chunks to the browser and collect the full answer.
     async def generate_response():
         assistant_content = ""
         completed = False
 
-        try:
-            async for chunk in bridge_response.aiter_text():
-                if chunk:
-                    assistant_content += chunk
-                    yield chunk
 
+        if bridge_response is None:
+            #workers AI is answered: send the whole reply at once
+            assistant_content = fallback_text
+            yield fallback_text
             completed = True
+        else:
 
-        except Exception:
-            logger.exception("Error while streaming the Llama response")
-            raise
+            try:
+                async for chunk in bridge_response.aiter_text():
+                    if chunk:
+                        assistant_content += chunk
+                        yield chunk
 
-        finally:
-            await bridge_response.aclose()
-            await client.aclose()
+                completed = True
+
+            except Exception:
+                logger.exception("Error while streaming the Llama response")
+                raise
+
+            finally:
+                await bridge_response.aclose()
+                await client.aclose()
 
         # 6. Save the assistant response only after streaming completes.
         if completed and assistant_content.strip():
@@ -330,14 +410,15 @@ async def chat(data: ChatRequest, request: Request):
             await db.prepare(
                 """
                 INSERT INTO messages
-                    (id, conversation_id, role, content)
-                VALUES (?, ?, ?, ?)
+                    (id, conversation_id, role, content, source)
+                VALUES (?, ?, ?, ?, ?)
                 """
             ).bind(
                 assistant_message_id,
                 data.conversation_id,
                 "assistant",
                 assistant_content,
+                source,
             ).run()
 
             await db.prepare(
@@ -355,6 +436,7 @@ async def chat(data: ChatRequest, request: Request):
         headers={
             "Cache-Control": "no-cache, no-transform",
             "Content-Encoding": "identity",
+            "X-Model-Source": source,
         },
     )
     
