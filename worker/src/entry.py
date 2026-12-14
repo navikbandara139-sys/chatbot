@@ -30,7 +30,7 @@ def get_db(request: Request):
 
 def bridge_url(request: Request, path:str) -> str:
     env = request.scope["env"]
-    return env.BRIDGE_URL.rstrip("/") + path
+    return env.BRIDGE_URL.strip().rstrip("/") + path
 
 def bridge_headers(request: Request) -> dict:
     env = request.scope["env"]
