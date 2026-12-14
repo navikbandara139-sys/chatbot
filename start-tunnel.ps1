@@ -1,3 +1,8 @@
+# start the bridge
+Start-Process -FilePath "uv" `
+    -ArgumentList "run", "--env-file", ".env", "uvicorn", "--port", "8000" `
+    -WorkingDirectory "$PSScriptRoot\bridge" -NoNewWindow
+
 #start the tunnel and tell the deployed worker its new address
 
 $cloudflared = "C:\Program Files (x86)\cloudflared\cloudflared.exe"
