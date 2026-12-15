@@ -6,7 +6,7 @@ from pydantic import BaseModel
 from workers import WorkerEntrypoint, asgi
 from fastapi.responses import Response, StreamingResponse   
 from typing import Literal
-from prompts import SYSTEM_PROMPT
+from prompts import SYSTEM_PROMPT, TITLE_PROMPT
 from history import trim_history
 
 logger = logging.getLogger(__name__)
@@ -38,12 +38,16 @@ def bridge_headers(request: Request) -> dict:
     env = request.scope["env"]
     return {"X-Bridge-Secret": env.BRIDGE_SECRET}
 
-async def ask_workers_ai(request: Request, messages: list) -> tuple[str, float]:
+async def ask_workers_ai(
+    request: Request, 
+    messages: list,
+    max_tokens: int = 1024,
+) -> tuple[str, float]:
     env = request.scope["env"]
 
     result = await env.AI.run(
         env.AI_MODEL,
-        {"messages": messages, "max_tokens": 1024},
+        {"messages": messages, "max_tokens": max_tokens},
     )
 
     text = result["choices"][0]["message"]["content"] or ""
@@ -73,7 +77,44 @@ async def record_neurons(db, neurons:float):
         """
     ).bind(neurons).run()
 
+async def generate_title(request: Request, db, first_message: str) -> str:
+    # try local model via the bridge
+    try:
+        async with httpx.AsyncClient(timeout=35.0) as client:
+            response = await client.post(
+                bridge_url(request, "/generate-title"),
+                headers= bridge_headers(request),
+                json={"message": first_message},
+            )
 
+            response.raise_for_status()
+            return response.json().get("title", "").strip()
+
+    except Exception:
+        logger.exception("Bridge title failed, trying workers AI")
+
+    # faalback to workers AI (within daily limit)
+    env = request.scope["env"]
+
+    if await neurons_used_today(db) >= float(env.AI_DAILY_NEURON_LIMIT):
+        return ""
+
+    try:
+        text, neurons = await ask_workers_ai(
+            request,
+            [
+                {"role": "system", "content": TITLE_PROMPT},
+                {"role": "user", "content": first_message[:500]}
+            ],
+            max_tokens=20,
+        )
+
+    except Exception:
+        logger.exception("workers AI title failed")
+        return ""
+
+    await record_neurons(db, neurons)
+    return text.strip().strip("\"'")
 
 @app.get("/health")
 async def root():
@@ -287,28 +328,19 @@ async def chat(data: ChatRequest, request: Request):
 
     # generate title from first message
     if is_first_message:
-        try:
-            async with httpx.AsyncClient(timeout=35.0) as title_client:
-                title_response = await title_client.post(
-                    bridge_url(request, "/generate-title"),
-                    headers=bridge_headers(request),
-                    json={"message": data.content},
-                )
+        title = await generate_title(request, db, data.content)
 
-                title_response.raise_for_status()
-                title = title_response.json().get("title", "").strip()
+        if title and title != "New Chat":
+            await db.prepare(
+                """
+                UPDATE conversations
+                SET title = ?
+                WHERE id = ?
+                """
+            ).bind(title[:80], data.conversation_id).run()
 
-            if title and title != "New Chat":
-                await db.prepare(
-                    """
-                    UPDATE conversations
-                    SET title = ?
-                    WHERE id = ?
-                    """
-                ).bind(title[:80], data.conversation_id).run()
 
-        except (httpx.HTTPError, ValueError):
-            logger.exception("Could not generate conversaiton title")
+
     
     
     

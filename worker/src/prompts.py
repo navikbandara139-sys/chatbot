@@ -28,3 +28,11 @@ Follow these rules:
 
 7. Do not assume that every question requires code.
 """
+
+TITLE_PROMPT = (
+    "Generate a short title for a chatbot conversation "
+    "based on the user's first message. "
+    "Use 3 to 6 words. "
+    "Return only the title, without quotation marks "
+    "or explanations."
+)
