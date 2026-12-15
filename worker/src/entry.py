@@ -7,6 +7,7 @@ from workers import WorkerEntrypoint, asgi
 from fastapi.responses import Response, StreamingResponse   
 from typing import Literal
 from prompts import SYSTEM_PROMPT
+from history import trim_history
 
 logger = logging.getLogger(__name__)
 app = FastAPI()
@@ -312,9 +313,11 @@ async def chat(data: ChatRequest, request: Request):
     
     
     # the worker owns the system prompt and sends it to which ever model answers
+    env = request.scope["env"]
+    recent_messages = trim_history(messages, int(env.HISTORY_CHAR_BUDGET))
     model_messages = [
         {"role": "system", "content": SYSTEM_PROMPT},
-        *messages,
+        *recent_messages,
     ]
     
     # 4. try the local model first through the bridge
