@@ -1,6 +1,6 @@
 # start the bridge
 Start-Process -FilePath "uv" `
-    -ArgumentList "run", "--env-file", ".env", "uvicorn", "--port", "8000" `
+    -ArgumentList "run", "--env-file", ".env", "uvicorn", "--port", "8001" `
     -WorkingDirectory "$PSScriptRoot\bridge" -NoNewWindow
 
 #start the tunnel and tell the deployed worker its new address
@@ -10,7 +10,7 @@ $metrics = "127.0.0.1:20241"
 
 # 1. start the tunnel in this window
 $tunnel = Start-Process -FilePath $cloudflared `
-    -ArgumentList "tunnel", "--url", "http://localhost:8000", "--metrics", $metrics `
+    -ArgumentList "tunnel", "--url", "http://localhost:8001", "--metrics", $metrics `
     -NoNewWindow -Passthru
 
 #2. Ask cloudflare for its address until it has one
